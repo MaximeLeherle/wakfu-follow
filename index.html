@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wakfu Follow</title>
+  <meta name="description" content="Petit outil perso pour suivre des choses sur Wakfu : minuteurs de quêtes environnementales par zone.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Wakfu <span>Follow</span></div>
+    <nav id="tabs" class="tabs" role="tablist" aria-label="Suivis"></nav>
+    <button id="open-settings" class="btn ghost icon" type="button" title="Réglages et sauvegarde" aria-label="Réglages et sauvegarde">⚙</button>
+  </header>
+
+  <main id="panels"></main>
+
+  <dialog id="settings-dialog">
+    <form method="dialog" class="dlg">
+      <h2>Réglages</h2>
+      <label class="switch"><input type="checkbox" id="set-notif"> Notification du navigateur quand une QE se termine</label>
+      <label class="switch"><input type="checkbox" id="set-sound"> Petit son quand une QE se termine</label>
+      <p class="muted small">Les alertes ne marchent que si cette page reste ouverte (un onglet en arrière-plan suffit).</p>
+      <h2>Sauvegarde</h2>
+      <p class="muted small">Tout est enregistré dans ce navigateur. Exporte un fichier pour le garder ou le passer sur un autre PC.</p>
+      <div class="row">
+        <button class="btn" id="btn-export" type="button">Exporter</button>
+        <label class="btn">Importer<input type="file" id="file-import" accept="application/json,.json" hidden></label>
+        <button class="btn danger" id="btn-reset" type="button">Tout effacer</button>
+      </div>
+      <div class="dlg-actions"><button class="btn primary" value="close">Fermer</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/app.js"></script>
+  <script src="data/qe-data.js"></script>
+  <script src="assets/tabs/qe.js"></script>
+  <script>WF.start();</script>
+</body>
+</html>
