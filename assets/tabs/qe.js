@@ -14,6 +14,7 @@
     troupeaux: "Troupeaux", invasion: "Invasion",
   };
   const QUICK = [1, 2, 3, 5, 10, 30];
+  const HINT_AFTER = 90 * 1000; // QE finie depuis 1 min 30 sans nouvelle QE -> archi probable
 
   const state = WF.load("qe", {
     timers: {},   // zoneId -> { end, start }
@@ -21,6 +22,8 @@
     pins: [],     // zones de « Ma route »
     custom: [],   // zones ajoutées à la main : { id, name, tranche }
     notified: {}, // zoneId -> end déjà notifié
+    archiNoted: {},    // zoneId -> fin de QE pour laquelle un archi a été noté
+    hintNotified: {},  // zoneId -> fin de QE pour laquelle l'alerte « va voir » a été donnée
     ui: { q: "", tranche: "all", route: false, sort: "game", view: "zones" },
   });
   const persist = () => WF.save("qe", state);
@@ -201,6 +204,15 @@
     else if (act === "minus") addTime(zid, -60000);
     else if (act === "clear") clearZone(zid);
     else if (act === "pin") togglePin(zid);
+    else if (act === "archi") {
+      const s = status(zid);
+      if (s.kind !== "done" || !WF.archi) return;
+      WF.archi.logSpawn(btn.dataset.archi, s.since + 60000);
+      state.archiNoted[zid] = s.since;
+      persist();
+      refresh();
+      toast(`✨ Apparition notée vers ${WF.archi.clock(s.since + 60000)} (onglet Archimonstres)`);
+    }
     else if (act === "delete") {
       const z = state.custom.find((c) => c.id === zid);
       if (z && confirm(`Supprimer la zone « ${z.name} » ?`)) {
@@ -237,7 +249,32 @@
 
   function statusKey(zid) {
     const s = status(zid);
-    return s.kind + (s.end || s.since || "");
+    const hint = s.kind === "done" && Date.now() - s.since >= HINT_AFTER ? "h" + (state.archiNoted[zid] === s.since ? "n" : "") : "";
+    return s.kind + (s.end || s.since || "") + hint;
+  }
+
+  /* Indice archimonstre : QE finie depuis plus d'1 min 30 dans une zone qui a des archis. */
+  function archiHint(zid, s) {
+    if (s.kind !== "done" || !WF.archi || !WF.archi.hasZone(zid)) return "";
+    if (Date.now() - s.since < HINT_AFTER) return "";
+    const spawnT = s.since + 60000;
+    const at = WF.archi.clock(spawnT);
+    if (state.archiNoted[zid] === s.since) {
+      return `<div class="archi-hint ok">✨ Archimonstre noté, apparu vers ${at}. Note la prochaine QE quand elle démarre.</div>`;
+    }
+    const rank = { window: 0, partial: 1, none: 1, wait: 2 };
+    const list = WF.archi.forZone(zid, spawnT).sort((x, y) => rank[x.r.kind] - rank[y.r.kind]);
+    const verdict = (r) => {
+      if (r.kind === "window") return `<span class="good">dans sa fenêtre : très probable</span>`;
+      if (r.kind === "wait") return `<span class="muted">peu probable : attendu entre ${WF.archi.clock(r.lo)} et ${WF.archi.clock(r.hi)}</span>`;
+      return `<span class="muted">pas encore de données</span>`;
+    };
+    return `<div class="archi-hint">
+      <div><b>👀 Va voir !</b> QE finie depuis plus d'1 min 30. Si aucune nouvelle QE n'a démarré, un <b>archimonstre</b> est probablement apparu vers <b>${at}</b>.</div>
+      <ul>${list.map(({ a, r }) => `<li><span><b>${esc(a.name)}</b> · ${verdict(r)}${r.alive ? ` <span class="muted">(déjà signalé présent)</span>` : ""}</span>
+        <button class="btn obs spawn" data-act="archi" data-archi="${esc(a.id)}" type="button" tabindex="-1">✨ C'est lui</button></li>`).join("")}</ul>
+      <div class="muted small">Une nouvelle QE a démarré ? Note simplement son temps.</div>
+    </div>`;
   }
 
   function statusHtml(s) {
@@ -245,7 +282,7 @@
       return `<span class="dot run"></span><span>QE en cours · fin dans <b class="cd" data-end="${s.end}">${fmtDuration(s.end - Date.now())}</b> <span class="muted">(${fmtClock(s.end)})</span></span>`;
     }
     if (s.kind === "done") {
-      return `<span class="dot done"></span><span><b>Terminée</b> · <span class="muted ago" data-since="${s.since}">${fmtAgo(s.since)}</span> <span class="muted">(${fmtClock(s.since)})</span></span>`;
+      return `<span class="dot done"></span><span><b>Terminée</b> depuis <b class="since-cd" data-since="${s.since}">${fmtDuration(Date.now() - s.since)}</b> <span class="muted">(${fmtClock(s.since)})</span></span>`;
     }
     return `<span class="dot none"></span><span class="muted">Pas d'info</span>`;
   }
@@ -286,6 +323,7 @@
         <span class="tr" title="Niveaux ${z.tranches.map((t) => TRANCHES[t]).join(", ")}">${z.tranches.join("·")}</span>
       </header>
       <div class="status">${statusHtml(s)}</div>
+      ${archiHint(z.id, s)}
       ${actions}
       ${quests}
     </article>`;
@@ -303,6 +341,7 @@
       <div class="status">${statusHtml(s)}</div>
       ${actions}
       <button class="btn ghost icon-sm" data-act="clear" type="button" tabindex="-1" title="Retirer de la liste">✕</button>
+      ${archiHint(z.id, s)}
     </div>`;
   }
 
@@ -390,11 +429,25 @@
         if (now - t.end < 60000) alertUser("QE terminée", zoneById(zid)?.name || zid);
       }
     }
+    // 1 min 30 après la fin : « va voir », un archi est peut-être apparu.
+    if (WF.archi) {
+      for (const zid of trackedIds()) {
+        const s = status(zid, now);
+        const age = now - (s.since || 0);
+        if (s.kind === "done" && age >= HINT_AFTER && age < HINT_AFTER + 60000 &&
+            state.hintNotified[zid] !== s.since && state.archiNoted[zid] !== s.since && WF.archi.hasZone(zid)) {
+          state.hintNotified[zid] = s.since;
+          persist();
+          alertUser("Va voir !", `${zoneById(zid)?.name || zid} : QE finie depuis 1 min 30, archimonstre possible`);
+        }
+      }
+    }
     if (!root || root.hidden) return;
     let changed = false;
     for (const [zid, key] of rendered) if (statusKey(zid) !== key) { changed = true; break; }
     if (changed) return refresh();
     root.querySelectorAll(".cd").forEach((el) => (el.textContent = fmtDuration(+el.dataset.end - now)));
+    root.querySelectorAll(".since-cd").forEach((el) => (el.textContent = fmtDuration(now - +el.dataset.since)));
     if (now % 30000 < 1000) root.querySelectorAll(".ago").forEach((el) => (el.textContent = fmtAgo(+el.dataset.since)));
     updateSummary();
   }

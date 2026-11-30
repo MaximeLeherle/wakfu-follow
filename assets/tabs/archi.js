@@ -557,5 +557,21 @@
     if (now % 30000 < 1000) root.querySelectorAll(".ago").forEach((el) => (el.textContent = fmtAgo(+el.dataset.since)));
   }
 
+  /* Utilisé par l'onglet QE : archis d'une zone et état estimé au moment donné. */
+  WF.archi = {
+    forZone(zid, at = Date.now()) {
+      return ARCHIS.filter((a) => (a.qeZones || []).includes(zid)).map((a) => ({ a, r: analyze(a, at) }));
+    },
+    hasZone(zid) {
+      return ARCHIS.some((a) => (a.qeZones || []).includes(zid));
+    },
+    logSpawn(aid, t) {
+      state.events.push({ id: rid(), a: aid, t: Math.min(t, Date.now()), k: "spawn", s: state.server.trim(), by: state.pseudo.trim() });
+      persist();
+      if (root && !root.hidden) refresh();
+    },
+    clock,
+  };
+
   WF.registerTab({ id: "archi", label: "Archimonstres", icon: "👑", mount, tick, onShow: refresh });
 })();

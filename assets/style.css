@@ -213,6 +213,19 @@ kbd {
   .trow .icon-sm { grid-row: 1; grid-column: 2; }
 }
 
+/* Indice archimonstre dans l'onglet QE */
+.since-cd { font-variant-numeric: tabular-nums; color: var(--free); }
+.archi-hint {
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, var(--border));
+  background: color-mix(in srgb, var(--gold) 10%, var(--surface));
+  border-radius: 10px; padding: 9px 11px; font-size: .88rem; display: flex; flex-direction: column; gap: 6px;
+}
+.archi-hint.ok { border-color: color-mix(in srgb, var(--free) 50%, var(--border)); background: color-mix(in srgb, var(--free) 9%, var(--surface)); }
+.archi-hint ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.archi-hint li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.archi-hint .good { color: var(--free); font-weight: 700; }
+.trow .archi-hint { grid-column: 1 / -1; }
+
 /* ---------- Onglet Archimonstres ---------- */
 .archi-id {
   display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end;

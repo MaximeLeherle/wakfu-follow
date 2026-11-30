@@ -44,6 +44,18 @@ ZONE_FIX = {
     "Zinit : Plage sauvage": "Zinit - Plage sauvage",
 }
 
+TRANCHE_MIN = [6, 21, 36, 51, 66, 81, 96, 111, 126, 141, 156, 171, 186]
+
+EXTRA_ZONES = [
+    ("Amakna - Champs qui Chantent", "III"),
+    ("Pandalousie - Marais salé", "X"),
+    ("Royaume Sadida - Galeries des Gerbouilles", "XII"),
+    ("Pandalousie - Village des Pandissidants", "XII"),
+    ("Royaume Sadida - Forêt déforestée", "XIII"),
+    ("Pandalousie - Cimetière", "XIII"),
+    ("Pandalousie - Forêt calcinée", "XIII"),
+]
+
 # Lignes « multi-zones » de la source -> vraies zones du jeu, selon la tranche.
 ZONE_EXPAND = {
     ("Astrub", "I"): ["Astrub - Tainéla", "Astrub - Plaines d'Astrub", "Astrub - Champs d'Astrub", "Astrub - Egouts d'Astrub"],
@@ -120,6 +132,15 @@ def main():
         z["order"] = min(z["order"], q["order"])
         z["quests"].setdefault(q["name"], set()).add(q["type"])
         z.setdefault("tranches", set()).add(q["tranche"])
+    # Zones qui ont des QE mais aucune liée à un exploit (donc absentes du tableau source).
+    # Tranches d'après l'article Methodwakfu et le niveau des archimonstres de la zone.
+    for zname, tr in EXTRA_ZONES:
+        zid = slug(zname)
+        if zid in zones:
+            continue
+        i = ROMAN.index(tr)
+        zones[zid] = {"id": zid, "name": zname, "tranche": tr, "min": TRANCHE_MIN[i], "max": TRANCHE_MIN[i] + 14,
+                      "order": 10_000, "quests": {}, "tranches": {tr}}
     out = []
     for z in sorted(zones.values(), key=lambda z: (z["min"], z["order"])):
         out.append({
