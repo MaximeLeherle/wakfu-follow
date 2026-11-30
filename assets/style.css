@@ -43,6 +43,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
   background: var(--bg);
@@ -127,7 +128,7 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .chip:focus-visib
   display: flex; flex-direction: column; gap: 9px;
 }
 .zone.running { border-left-color: var(--run); }
-.zone.free { border-left-color: var(--free); }
+.zone.done { border-left-color: var(--free); }
 .zone.pinned { background: color-mix(in srgb, var(--gold) 7%, var(--surface)); }
 .zone header { display: flex; align-items: center; gap: 8px; }
 .zone h3 { flex: 1; min-width: 0; }
@@ -140,11 +141,10 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .chip:focus-visib
 .status { display: flex; align-items: center; gap: 8px; font-size: .92rem; min-height: 22px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--none); }
 .dot.run { background: var(--run); animation: pulse 1.6s ease-in-out infinite; }
-.dot.free { background: var(--free); }
+.dot.done { background: var(--free); }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot.run { animation: none; } }
 .cd { font-variant-numeric: tabular-nums; font-size: 1.05rem; color: var(--run); }
-.timer-form .time-in { width: 84px; text-align: center; font-variant-numeric: tabular-nums; }
 .quick .chip { padding: 2px 9px; }
 
 .quests summary { cursor: pointer; font-size: .85rem; color: var(--muted); }
@@ -161,6 +161,57 @@ input:focus-visible, select:focus-visible, .btn:focus-visible, .chip:focus-visib
 
 .empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 40px 0; }
 .source { margin-top: 24px; }
+
+/* Vues de l'onglet QE */
+.views { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+.view-btn {
+  background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  padding: 8px 12px; font: inherit; font-weight: 700; color: var(--muted); cursor: pointer;
+}
+.view-btn:hover { color: var(--text); }
+.view-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+.count {
+  display: inline-block; min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: .75rem;
+  background: var(--surface-2); color: var(--text); text-align: center;
+}
+.count:empty { display: none; }
+kbd {
+  font: inherit; font-size: .8em; padding: 0 5px; border-radius: 4px;
+  border: 1px solid var(--border); background: var(--surface-2);
+}
+
+/* Saisie minutes / secondes */
+.timer-form { display: flex; gap: 6px; align-items: center; }
+.t-field {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 0;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+}
+.t-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.t-field input {
+  width: 46px; min-height: 34px; border: 0; background: transparent; outline: none;
+  text-align: right; font-variant-numeric: tabular-nums; font-size: 1rem; font-weight: 600; padding: 0 2px 0 8px;
+}
+.t-field input:focus-visible { outline: none; }
+.t-field span { color: var(--muted); font-size: .8rem; }
+
+/* Écran « Mes QE notées » */
+.tracked { display: flex; flex-direction: column; gap: 8px; }
+.tgroup { font-size: .95rem; color: var(--muted); margin: 10px 0 2px; display: flex; align-items: center; gap: 8px; }
+.trow {
+  display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(220px, 1.3fr) auto auto; gap: 10px 14px; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--none);
+  border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--shadow);
+}
+.trow.running { border-left-color: var(--run); }
+.trow.done { border-left-color: var(--free); background: color-mix(in srgb, var(--free) 6%, var(--surface)); }
+.trow-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pin-mini { color: var(--gold); width: 1em; }
+.icon-sm { width: 34px; padding: 0; }
+@media (max-width: 760px) {
+  .trow { grid-template-columns: 1fr auto; }
+  .trow .status, .trow > .row { grid-column: 1 / -1; }
+  .trow .icon-sm { grid-row: 1; grid-column: 2; }
+}
 
 /* ---------- Dialogues et toast ---------- */
 dialog {

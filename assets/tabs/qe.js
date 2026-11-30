@@ -17,50 +17,44 @@
 
   const state = WF.load("qe", {
     timers: {},   // zoneId -> { end, start }
-    free: {},     // zoneId -> timestamp (libre depuis)
+    free: {},     // zoneId -> timestamp (QE marquée finie à la main)
     pins: [],     // zones de « Ma route »
     custom: [],   // zones ajoutées à la main : { id, name, tranche }
     notified: {}, // zoneId -> end déjà notifié
-    ui: { q: "", tranche: "all", route: false, sort: "game" },
+    ui: { q: "", tranche: "all", route: false, sort: "game", view: "zones" },
   });
   const persist = () => WF.save("qe", state);
 
-  let root, listEl, summaryEl;
+  let root, listEl, summaryEl, trackedEl, zonesToolbar, viewBtns;
   const rendered = new Map(); // zoneId -> statut affiché (pour savoir quand redessiner)
 
   /* ---------- Données ---------- */
+  let zoneCache = null;
   function allZones() {
+    if (zoneCache) return zoneCache;
     const base = (window.QE_DATA?.zones || []).map((z, i) => ({ ...z, idx: i }));
     const custom = state.custom.map((z, i) => ({
       id: z.id, name: z.name, tranche: z.tranche, tranches: [z.tranche], quests: [], custom: true, idx: 1000 + i,
       min: parseInt(TRANCHES[z.tranche]) || 999,
     }));
-    return base.concat(custom).sort((a, b) => (a.min - b.min) || (a.idx - b.idx));
+    zoneCache = base.concat(custom).sort((a, b) => (a.min - b.min) || (a.idx - b.idx));
+    return zoneCache;
   }
+  const zoneById = (id) => allZones().find((z) => z.id === id);
 
+  /* running = QE en cours ; done = QE terminée (temps écoulé ou « Finie ») ; none = rien de noté */
   function status(zid, now = Date.now()) {
     const t = state.timers[zid];
     if (t && now < t.end) return { kind: "running", end: t.end };
-    if (t) return { kind: "free", since: t.end, auto: true };
-    if (state.free[zid]) return { kind: "free", since: state.free[zid] };
+    if (t) return { kind: "done", since: t.end };
+    if (state.free[zid]) return { kind: "done", since: state.free[zid] };
     return { kind: "none" };
   }
+  const trackedIds = () => allZones().map((z) => z.id).filter((id) => status(id).kind !== "none");
 
   /* ---------- Actions ---------- */
-  function parseTime(txt) {
-    txt = String(txt).trim().replace(",", ".");
-    if (!txt) return null;
-    let m = txt.match(/^(\d+)\s*[:m'h ]\s*(\d{1,2})\s*s?$/i);
-    if (m) return (parseInt(m[1]) * 60 + parseInt(m[2])) * 1000;
-    m = txt.match(/^(\d+(?:\.\d+)?)\s*(min|m)?$/i);
-    if (m) return Math.round(parseFloat(m[1]) * 60000);
-    m = txt.match(/^(\d+)\s*s$/i);
-    if (m) return parseInt(m[1]) * 1000;
-    return null;
-  }
-
   function startTimer(zid, ms) {
-    if (!ms || ms <= 0) { toast("Durée invalide – ex : 4:30 ou 5"); return; }
+    if (!ms || ms <= 0) { toast("Indique au moins des minutes ou des secondes"); return; }
     const now = Date.now();
     state.timers[zid] = { start: now, end: now + ms };
     delete state.free[zid];
@@ -107,11 +101,15 @@
       <div class="qe-head">
         <div>
           <h1>Quêtes environnementales</h1>
-          <p class="muted">Note le temps restant de la QE en cours quand tu passes dans une zone. Quand elle est finie, la zone redevient libre.</p>
+          <p class="muted">Quand tu passes dans une zone, note le temps restant de la QE en cours (minutes puis secondes, <kbd>Tab</kbd> pour passer d'une case à l'autre, <kbd>Entrée</kbd> pour lancer).</p>
         </div>
         <div class="qe-summary" id="qe-summary" aria-live="polite"></div>
       </div>
-      <div class="toolbar">
+      <div class="views" role="tablist">
+        <button class="view-btn" data-view="zones" type="button" role="tab">Toutes les zones</button>
+        <button class="view-btn" data-view="tracked" type="button" role="tab">Mes QE notées <span class="count" id="qe-count"></span></button>
+      </div>
+      <div class="toolbar" id="qe-toolbar">
         <input type="search" id="qe-q" placeholder="Chercher une zone ou une QE…" value="${esc(u.q)}" aria-label="Chercher">
         <select id="qe-tranche" aria-label="Tranche de niveau">
           <option value="all">Toutes les tranches</option>
@@ -125,6 +123,7 @@
         <button class="btn ghost" id="qe-add-zone" type="button">+ Zone</button>
       </div>
       <div class="zone-grid" id="qe-list"></div>
+      <div class="tracked" id="qe-tracked"></div>
       <p class="muted small source">Zones et QE : <a href="https://methodwakfu.com/articles/quetes-environnementales" target="_blank" rel="noopener">Methodwakfu</a> (données 1.66, sans les archimonstres). Zone manquante (niv. 200+) ? Ajoute-la avec « + Zone ».</p>
       <dialog id="zone-dialog">
         <form method="dialog" class="dlg">
@@ -141,7 +140,12 @@
       </dialog>`;
 
     listEl = panel.querySelector("#qe-list");
+    trackedEl = panel.querySelector("#qe-tracked");
     summaryEl = panel.querySelector("#qe-summary");
+    zonesToolbar = panel.querySelector("#qe-toolbar");
+    viewBtns = panel.querySelectorAll(".view-btn");
+
+    viewBtns.forEach((b) => b.addEventListener("click", () => { u.view = b.dataset.view; persist(); refresh(); }));
 
     const bindUi = (sel, key, prop = "value", ev = "input") =>
       panel.querySelector(sel).addEventListener(ev, (e) => { u[key] = e.target[prop]; persist(); refresh(); });
@@ -158,20 +162,32 @@
       const name = f.elements.zname.value.trim();
       if (!name) return;
       state.custom.push({ id: "c-" + Date.now().toString(36), name, tranche: f.elements.tranche.value });
+      zoneCache = null;
       persist();
       refresh();
       toast(`Zone « ${name} » ajoutée`);
     });
 
-    listEl.addEventListener("click", onClick);
-    listEl.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const zid = e.target.closest("[data-zone]").dataset.zone;
-      const ms = parseTime(e.target.elements.time.value);
-      startTimer(zid, ms);
-    });
+    for (const el of [listEl, trackedEl]) {
+      el.addEventListener("click", onClick);
+      el.addEventListener("submit", onSubmit);
+      el.addEventListener("focusin", (e) => { if (e.target.matches(".t-min, .t-sec")) e.target.select(); });
+      el.addEventListener("input", (e) => {
+        if (e.target.matches(".t-min, .t-sec")) e.target.value = e.target.value.replace(/\D/g, "").slice(0, e.target.maxLength);
+      });
+    }
 
     refresh();
+  }
+
+  function onSubmit(e) {
+    e.preventDefault();
+    const f = e.target;
+    const zid = f.closest("[data-zone]").dataset.zone;
+    const m = parseInt(f.elements.min.value || "0", 10);
+    const s = parseInt(f.elements.sec.value || "0", 10);
+    if (s > 59) { toast("Les secondes vont de 0 à 59"); f.elements.sec.focus(); return; }
+    startTimer(zid, (m * 60 + s) * 1000);
   }
 
   function onClick(e) {
@@ -190,6 +206,7 @@
       if (z && confirm(`Supprimer la zone « ${z.name} » ?`)) {
         state.custom = state.custom.filter((c) => c.id !== zid);
         state.pins = state.pins.filter((p) => p !== zid);
+        zoneCache = null;
         clearZone(zid);
       }
     }
@@ -209,7 +226,7 @@
       const rank = (z) => {
         const s = status(z.id, now);
         if (s.kind === "running") return [0, s.end];
-        if (s.kind === "free") return [1, s.since];
+        if (s.kind === "done") return [1, s.since];
         return [2, 0];
       };
       zones = zones.map((z) => [rank(z), z]).sort((a, b) => (a[0][0] - b[0][0]) || (a[0][1] - b[0][1])).map((x) => x[1]);
@@ -223,66 +240,128 @@
     return s.kind + (s.end || s.since || "");
   }
 
+  function statusHtml(s) {
+    if (s.kind === "running") {
+      return `<span class="dot run"></span><span>QE en cours · fin dans <b class="cd" data-end="${s.end}">${fmtDuration(s.end - Date.now())}</b> <span class="muted">(${fmtClock(s.end)})</span></span>`;
+    }
+    if (s.kind === "done") {
+      return `<span class="dot done"></span><span><b>Terminée</b> · <span class="muted ago" data-since="${s.since}">${fmtAgo(s.since)}</span> <span class="muted">(${fmtClock(s.since)})</span></span>`;
+    }
+    return `<span class="dot none"></span><span class="muted">Pas d'info</span>`;
+  }
+
+  /* Formulaire minutes / secondes. Seuls les deux champs sont dans l'ordre de Tab. */
+  function timeForm(compact) {
+    return `<form class="row timer-form${compact ? " compact" : ""}" autocomplete="off">
+        <label class="t-field"><input name="min" class="t-min" inputmode="numeric" maxlength="3" placeholder="0" aria-label="Minutes"><span>min</span></label>
+        <label class="t-field"><input name="sec" class="t-sec" inputmode="numeric" maxlength="2" placeholder="00" aria-label="Secondes"><span>s</span></label>
+        <button class="btn primary" type="submit" tabindex="-1">Lancer</button>
+      </form>`;
+  }
+
+  function runningActions() {
+    return `<button class="btn primary" data-act="finish" type="button" tabindex="-1">✓ Finie</button>
+      <button class="btn ghost" data-act="minus" type="button" tabindex="-1" title="Retirer 1 minute">−1 min</button>
+      <button class="btn ghost" data-act="plus" type="button" tabindex="-1" title="Ajouter 1 minute">+1 min</button>`;
+  }
+
   function zoneCard(z) {
     const s = status(z.id);
     const pinned = state.pins.includes(z.id);
-    let statusHtml;
-    if (s.kind === "running") {
-      statusHtml = `<span class="dot run"></span><span>QE en cours · fin dans <b class="cd" data-end="${s.end}">${fmtDuration(s.end - Date.now())}</b> <span class="muted">(${fmtClock(s.end)})</span></span>`;
-    } else if (s.kind === "free") {
-      statusHtml = `<span class="dot free"></span><span>Libre ${s.auto ? "(temps écoulé)" : ""} · <span class="muted ago" data-since="${s.since}">${fmtAgo(s.since)}</span></span>`;
-    } else {
-      statusHtml = `<span class="dot none"></span><span class="muted">Pas d'info</span>`;
-    }
 
     const actions = s.kind === "running"
-      ? `<div class="row">
-           <button class="btn primary" data-act="finish" type="button">✓ Finie</button>
-           <button class="btn ghost" data-act="minus" type="button" title="Retirer 1 minute">−1 min</button>
-           <button class="btn ghost" data-act="plus" type="button" title="Ajouter 1 minute">+1 min</button>
-           <button class="btn ghost" data-act="clear" type="button" title="Effacer le minuteur">✕</button>
-         </div>`
-      : `<form class="row timer-form">
-           <input name="time" class="time-in" inputmode="decimal" placeholder="mm:ss" aria-label="Temps restant de la QE" autocomplete="off">
-           <button class="btn primary" type="submit">Lancer</button>
-           ${s.kind !== "none" ? `<button class="btn ghost" data-act="clear" type="button" title="Remettre à « pas d'info »">✕</button>` : ""}
-         </form>
-         <div class="row quick">${QUICK.map((m) => `<button class="chip" data-act="quick" data-min="${m}" type="button">${m} min</button>`).join("")}</div>`;
+      ? `<div class="row">${runningActions()}<button class="btn ghost" data-act="clear" type="button" tabindex="-1" title="Effacer le minuteur">✕</button></div>`
+      : `<div class="row">${timeForm()}${s.kind !== "none" ? `<button class="btn ghost" data-act="clear" type="button" tabindex="-1" title="Remettre à « pas d'info »">✕</button>` : ""}</div>
+         <div class="row quick">${QUICK.map((m) => `<button class="chip" data-act="quick" data-min="${m}" type="button" tabindex="-1">${m} min</button>`).join("")}</div>`;
 
     const quests = z.quests.length
-      ? `<details class="quests"><summary>QE possibles ici (${z.quests.length})</summary><ul>${z.quests.map((q) =>
+      ? `<details class="quests"><summary tabindex="-1">QE possibles ici (${z.quests.length})</summary><ul>${z.quests.map((q) =>
           `<li>${esc(q.name)} ${q.types.map((t) => `<span class="tag t-${t}">${TYPE_LABEL[t] || t}</span>`).join("")}</li>`).join("")}</ul></details>`
-      : (z.custom ? `<button class="link danger" data-act="delete" type="button">Supprimer cette zone</button>` : "");
+      : (z.custom ? `<button class="link danger" data-act="delete" type="button" tabindex="-1">Supprimer cette zone</button>` : "");
 
     return `<article class="zone ${s.kind}${pinned ? " pinned" : ""}" data-zone="${esc(z.id)}">
       <header>
-        <button class="pin" data-act="pin" type="button" aria-pressed="${pinned}" title="${pinned ? "Retirer de ma route" : "Ajouter à ma route"}">${pinned ? "★" : "☆"}</button>
+        <button class="pin" data-act="pin" type="button" tabindex="-1" aria-pressed="${pinned}" title="${pinned ? "Retirer de ma route" : "Ajouter à ma route"}">${pinned ? "★" : "☆"}</button>
         <h3>${esc(z.name)}</h3>
         <span class="tr" title="Niveaux ${z.tranches.map((t) => TRANCHES[t]).join(", ")}">${z.tranches.join("·")}</span>
       </header>
-      <div class="status">${statusHtml}</div>
+      <div class="status">${statusHtml(s)}</div>
       ${actions}
       ${quests}
     </article>`;
   }
 
+  /* Écran « Mes QE notées » : une ligne par zone notée, de la plus ancienne fin à la plus lointaine. */
+  function trackedRow(z) {
+    const s = status(z.id);
+    const pinned = state.pins.includes(z.id);
+    const actions = s.kind === "running"
+      ? `<div class="row">${runningActions()}</div>`
+      : `<div class="row">${timeForm(true)}</div>`;
+    return `<div class="trow ${s.kind}" data-zone="${esc(z.id)}">
+      <div class="trow-name"><span class="pin-mini" aria-hidden="true">${pinned ? "★" : ""}</span><b>${esc(z.name)}</b> <span class="tr">${z.tranches.join("·")}</span></div>
+      <div class="status">${statusHtml(s)}</div>
+      ${actions}
+      <button class="btn ghost icon-sm" data-act="clear" type="button" tabindex="-1" title="Retirer de la liste">✕</button>
+    </div>`;
+  }
+
+  function renderTracked() {
+    const now = Date.now();
+    const zones = trackedIds().map(zoneById).filter(Boolean);
+    const when = (z) => { const s = status(z.id, now); return s.end || s.since; };
+    zones.sort((a, b) => when(a) - when(b));
+    const done = zones.filter((z) => status(z.id, now).kind === "done");
+    const running = zones.filter((z) => status(z.id, now).kind === "running");
+    trackedEl.innerHTML = zones.length
+      ? (done.length ? `<h2 class="tgroup">Terminées · à re-noter quand tu y repasses <span class="count">${done.length}</span></h2>${done.map(trackedRow).join("")}` : "")
+        + (running.length ? `<h2 class="tgroup">En cours <span class="count">${running.length}</span></h2>${running.map(trackedRow).join("")}` : "")
+      : `<p class="empty">Aucune QE notée pour l'instant.<br>Va dans « Toutes les zones » et note le temps restant d'une QE.</p>`;
+    return zones.map((z) => z.id);
+  }
+
+  /* Conserve ce qui est en train d'être tapé quand l'écran se redessine. */
+  function snapshotInputs(container) {
+    const vals = [];
+    container.querySelectorAll(".t-min, .t-sec").forEach((i) => {
+      if (i.value) vals.push([i.closest("[data-zone]").dataset.zone, i.name, i.value]);
+    });
+    const a = document.activeElement;
+    const focus = a && container.contains(a) && a.matches(".t-min, .t-sec")
+      ? [a.closest("[data-zone]").dataset.zone, a.name, a.selectionStart] : null;
+    return { vals, focus };
+  }
+  function restoreInputs(container, snap) {
+    const find = (zid, name) => container.querySelector(`[data-zone="${CSS.escape(zid)}"] input[name="${name}"]`);
+    snap.vals.forEach(([zid, name, v]) => { const i = find(zid, name); if (i) i.value = v; });
+    if (snap.focus) {
+      const i = find(snap.focus[0], snap.focus[1]);
+      if (i) { i.focus(); try { i.setSelectionRange(snap.focus[2], snap.focus[2]); } catch (e) { /* ignore */ } }
+    }
+  }
+
   function refresh() {
     if (!listEl) return;
-    const zones = visibleZones();
-    // Garde le focus si on est en train de taper un temps.
-    const active = document.activeElement;
-    const focusZone = active && active.classList.contains("time-in") ? active.closest("[data-zone]")?.dataset.zone : null;
-    const focusVal = focusZone ? active.value : "";
+    const view = state.ui.view === "tracked" ? "tracked" : "zones";
+    viewBtns.forEach((b) => { const on = b.dataset.view === view; b.classList.toggle("active", on); b.setAttribute("aria-selected", on); });
+    zonesToolbar.hidden = view !== "zones";
+    listEl.hidden = view !== "zones";
+    trackedEl.hidden = view !== "tracked";
+    root.querySelector("#qe-count").textContent = trackedIds().length || "";
 
-    listEl.innerHTML = zones.length
-      ? zones.map(zoneCard).join("")
-      : `<p class="empty">${state.ui.route ? "Ta route est vide : clique sur ☆ sur une zone pour l'ajouter." : "Aucune zone ne correspond."}</p>`;
     rendered.clear();
-    zones.forEach((z) => rendered.set(z.id, statusKey(z.id)));
-
-    if (focusZone) {
-      const inp = listEl.querySelector(`[data-zone="${CSS.escape(focusZone)}"] .time-in`);
-      if (inp) { inp.value = focusVal; inp.focus(); }
+    if (view === "zones") {
+      const snap = snapshotInputs(listEl);
+      const zones = visibleZones();
+      listEl.innerHTML = zones.length
+        ? zones.map(zoneCard).join("")
+        : `<p class="empty">${state.ui.route ? "Ta route est vide : clique sur ☆ sur une zone pour l'ajouter." : "Aucune zone ne correspond."}</p>`;
+      zones.forEach((z) => rendered.set(z.id, statusKey(z.id)));
+      restoreInputs(listEl, snap);
+    } else {
+      const snap = snapshotInputs(trackedEl);
+      renderTracked().forEach((id) => rendered.set(id, statusKey(id)));
+      restoreInputs(trackedEl, snap);
     }
     updateSummary();
   }
@@ -290,27 +369,25 @@
   function updateSummary() {
     const now = Date.now();
     const running = Object.entries(state.timers).filter(([, t]) => t.end > now).sort((a, b) => a[1].end - b[1].end);
-    const names = new Map(allZones().map((z) => [z.id, z.name]));
     if (!running.length) {
       summaryEl.innerHTML = `<span class="muted">Aucune QE en cours</span>`;
       document.title = "Wakfu Follow";
       return;
     }
     const [zid, t] = running[0];
-    summaryEl.innerHTML = `<b>${running.length}</b> QE en cours<br><span class="muted">prochaine fin :</span> ${esc(names.get(zid) || zid)} · <b>${fmtDuration(t.end - now)}</b>`;
+    summaryEl.innerHTML = `<b>${running.length}</b> QE en cours<br><span class="muted">prochaine fin :</span> ${esc(zoneById(zid)?.name || zid)} · <b>${fmtDuration(t.end - now)}</b>`;
     document.title = `(${fmtDuration(t.end - now)}) Wakfu Follow`;
   }
 
   /* Chaque seconde : comptes à rebours, alertes de fin, redessin si un statut change. */
   function tick() {
     const now = Date.now();
-    const names = new Map(allZones().map((z) => [z.id, z.name]));
     for (const [zid, t] of Object.entries(state.timers)) {
       if (t.end <= now && state.notified[zid] !== t.end) {
         state.notified[zid] = t.end;
         persist();
         // Pas d'alerte pour un minuteur fini depuis longtemps (page fermée entre-temps).
-        if (now - t.end < 60000) alertUser("QE terminée", names.get(zid) || zid);
+        if (now - t.end < 60000) alertUser("QE terminée", zoneById(zid)?.name || zid);
       }
     }
     if (!root || root.hidden) return;
