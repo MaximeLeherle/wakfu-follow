@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wakfu Follow</title>
-  <meta name="description" content="Petit outil perso pour suivre des choses sur Wakfu : minuteurs de quêtes environnementales par zone.">
+  <meta name="description" content="Petit outil perso pour suivre des choses sur Wakfu : minuteurs de quêtes environnementales, suivi des archimonstres.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
   <link rel="stylesheet" href="assets/style.css">
 </head>
@@ -20,8 +20,8 @@
   <dialog id="settings-dialog">
     <form method="dialog" class="dlg">
       <h2>Réglages</h2>
-      <label class="switch"><input type="checkbox" id="set-notif"> Notification du navigateur quand une QE se termine</label>
-      <label class="switch"><input type="checkbox" id="set-sound"> Petit son quand une QE se termine</label>
+      <label class="switch"><input type="checkbox" id="set-notif"> Notification du navigateur (fin de QE, archimonstre de ta route qui peut apparaître)</label>
+      <label class="switch"><input type="checkbox" id="set-sound"> Petit son avec ces alertes</label>
       <p class="muted small">Les alertes ne marchent que si cette page reste ouverte (un onglet en arrière-plan suffit).</p>
       <h2>Sauvegarde</h2>
       <p class="muted small">Tout est enregistré dans ce navigateur. Exporte un fichier pour le garder ou le passer sur un autre PC.</p>
@@ -39,6 +39,8 @@
   <script src="assets/app.js"></script>
   <script src="data/qe-data.js"></script>
   <script src="assets/tabs/qe.js"></script>
+  <script src="data/archi-data.js"></script>
+  <script src="assets/tabs/archi.js"></script>
   <script>WF.start();</script>
 </body>
 </html>
